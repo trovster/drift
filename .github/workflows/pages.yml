@@ -1,6 +1,7 @@
 name: Deploy Game
 on:
-  # Switch to `push: branches: [main]` once `npm test` and `npm run build` exist.
+  push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read

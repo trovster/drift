@@ -1,0 +1,15 @@
+{
+  "name": "Drift",
+  "short_name": "Drift",
+  "description": "Make ripples.",
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "background_color": "#256577",
+  "theme_color": "#256577",
+  "icons": [
+    { "src": "assets/ui/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/ui/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
