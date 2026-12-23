@@ -23,3 +23,8 @@ export function shallows(x: number, z: number, v: { x: number; z: number }, dt: 
   const less = Math.max(0, v.x * nx + v.z * nz) * near + near * EASE * dt
   v.x -= nx * less; v.z -= nz * less
 }
+/** Puts something that has been shoved out of the puddle back at its edge. */
+export function keepIn(at: { x: number; z: number }) {
+  const over = out(at.x, at.z) / EDGE
+  if (over > 1) { at.x /= over; at.z /= over }
+}

@@ -12,19 +12,16 @@ interface Burst { level: number; long: number; from: number; to?: number; q?: nu
 /** Notes that sound well in any order, in Hz. */
 const NOTES = [392, 440, 523, 587, 659, 784, 880]
 
-/** Rain, paper and water, all synthesised. There are no recordings to download. */
+/** Paper and water, all synthesised. There are no recordings to download. */
 export class Sound {
   readonly ctx: AudioContext
   private master: GainNode
   private dry: GainNode
   private room: ConvolverNode
   private noise: AudioBuffer
-  /** The rain near you, and further off. */
-  private rain: { filter: BiquadFilterNode; gain: GainNode; level: number; until: number }[]
   private note = 3
-  /** When the next drip and the next lap of water are due. */
+  /** When the next lap of water is due. */
   private lap = 0
-  private next = 0
 
   /** Create this inside the first press: iOS only lets sound start from a touch. */
   constructor(muted = false) {
@@ -38,18 +35,8 @@ export class Sound {
     this.room = ctx.createConvolver(); this.room.buffer = this.echo(0.7)
     const wet = ctx.createGain(); wet.gain.value = 0.32
     this.room.connect(wet).connect(this.master)
-    this.rain = ([['lowpass', 420, 0.5, 0.085], ['bandpass', 1500, 0.4, 0.05], ['bandpass', 4200, 0.6, 0.06]] as const).map(([type, pitch, q, level], i) => ({ ...this.layer(type, pitch, q, 0.8 + i * 0.17), level, until: 0 }))
-    this.next = ctx.currentTime + 2
   }
 
-  private layer(type: BiquadFilterType, frequency: number, q: number, rate = 1) {
-    const { ctx } = this, source = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), gain = ctx.createGain()
-    source.buffer = this.noise; source.loop = true; source.playbackRate.value = rate
-    filter.type = type; filter.frequency.value = frequency; filter.Q.value = q; gain.gain.value = 0
-    source.connect(filter).connect(gain).connect(this.dry)
-    source.start(0, Math.random() * 3)
-    return { filter, gain }
-  }
   private makeNoise() {
     const { ctx } = this, buffer = ctx.createBuffer(1, ctx.sampleRate * 4, ctx.sampleRate), data = buffer.getChannelData(0)
     // Between white and pink: papery, without the hiss.
@@ -121,18 +108,16 @@ export class Sound {
   /** Setting the boat down. */
   splash() { this.burst({ level: 0.34, long: 0.5, from: 700, to: 2100, q: 0.8, attack: 0.03 }); this.tone(196, 262, 0.09, 0.16); this.plink(false) }
 
-  /** Rain that comes and goes, drips, and water lapping at the boat. `speed` is in m/s. */
+  /** One boat against another. `strength` is how fast they met, in m/s. */
+  bump(strength: number) { const level = clamp(strength / 0.5, 0.25, 1); this.burst({ level: 0.3 * level, long: 0.06, from: 1300, to: 600, q: 0.9, attack: 0.002 }); this.rustle(4, 0.06, 0.16 * level) }
+
+  /** Water lapping at the boats. `speed` is the fastest one's, in m/s. */
   update(speed: number) {
     const t = this.ctx.currentTime
-    for (const layer of this.rain) if (t > layer.until) { layer.until = t + between(0.8, 2.4); layer.gain.gain.setTargetAtTime(layer.level * between(0.65, 1), t, 0.7) }
-    if (speed > 0.06 && t > this.lap) {
-      this.lap = t + between(0.26, 0.6)
-      const much = clamp(speed / 0.7, 0, 1)
-      this.burst({ level: 0.03 + 0.13 * much, long: between(0.16, 0.34), from: between(380, 620), to: between(700, 1100), q: 2.2, attack: 0.05 })
-    }
-    if (t < this.next) return
-    this.next = t + between(0.25, 1.6)
-    const f = between(900, 2300); this.tone(f, f * 1.35, 0.045, between(0.004, 0.016))
+    if (speed < 0.06 || t < this.lap) return
+    this.lap = t + between(0.26, 0.6)
+    const much = clamp(speed / 0.7, 0, 1)
+    this.burst({ level: 0.03 + 0.13 * much, long: between(0.16, 0.34), from: between(380, 620), to: between(700, 1100), q: 2.2, attack: 0.05 })
   }
   dispose() { void this.ctx.close() }
 }

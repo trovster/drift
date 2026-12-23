@@ -55,3 +55,5 @@ export const BOATS = {
 } satisfies Record<string, Boat>
 export type BoatId = keyof typeof BOATS
 export const BOAT_IDS = Object.keys(BOATS) as BoatId[]
+/** Half as long and half as wide as each boat, in metres. */
+export const HALF = Object.fromEntries(BOAT_IDS.map(id => { const [, , rim] = BOATS[id].corners; return [id, { long: rim[2][0] / 1000, wide: rim[0][2] / 1000 }] })) as Record<BoatId, { long: number; wide: number }>

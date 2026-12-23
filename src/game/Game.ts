@@ -1,8 +1,9 @@
 import { DirectionalLight, HemisphereLight, NoToneMapping, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three'
-import { Afloat, STEP } from '../sim/Afloat.ts'
-import type { Place } from '../sim/Afloat.ts'
-import { BOATS, BOAT_IDS } from '../sim/Boats.ts'
+import { STEP } from '../sim/Afloat.ts'
+import type { Afloat, Place } from '../sim/Afloat.ts'
+import { BOATS, BOAT_IDS, HALF } from '../sim/Boats.ts'
 import type { BoatId } from '../sim/Boats.ts'
+import { Fleet } from '../sim/Fleet.ts'
 import { clamp, lerp, smooth } from '../sim/Noise.ts'
 import { out } from '../sim/Puddle.ts'
 import { BoatView, portraits } from './BoatView.ts'
@@ -19,18 +20,19 @@ export interface Options { boat?: BoatId; paper?: PaperId; /** `puddle` skips th
 type State = 'making' | 'folding' | 'playing' | 'paused'
 /** Where the camera is, what it looks at, and where that sits on the screen. */
 interface Shot { eye: Vector3; at: Vector3; fov: number; /** The middle of the picture, in pixels from the middle of the screen. */ dx: number; dy: number }
+/** A boat in the puddle: how it looks, metres since its last small ripple, and when it landed and last had a big one. */
+interface Boat { view: BoatView; gone: number; born: number; rung: number }
 
 const KEY = 'drift:boat'
 const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt)
-/** Seconds for the sheet to fold and reach the water, and for the camera to go back for another. */
+/** Seconds for the sheet to fold, for the camera to go up over it or back to the boats, and for a boat to sink. */
 const FOLD = 2.7
 const BACK = 1.4
+const SINK = 1.4
 /** Seconds before the buttons fade. */
 const QUIET = 3
-/** Where the sheet hangs over the puddle, how far it's tipped towards you, and how the boat sits when it lands. */
-const HANG = new Vector3(0, 0.66, 0.7)
-const TIPPED = 1.12
-const START: Place = { x: 0, z: 0.1, heading: -0.4, leanX: 0, leanZ: 0 }
+/** The way a new boat points. */
+const HEADING = -0.4
 /** Metres between the small ripples that a moving boat leaves. */
 const WAKE = 0.17
 /** Milliseconds on. */
@@ -42,8 +44,12 @@ export class Game {
   readonly renderer: WebGLRenderer
   state: State = 'making'
   sound?: Sound
-  boat!: BoatView
-  afloat: Afloat
+  readonly fleet = new Fleet()
+  readonly boats = new Map<Afloat, Boat>()
+  /** The one that the camera follows and the keys push. */
+  chosen?: Afloat
+  /** The sheet on the water, and then the boat it's turning into. */
+  making?: BoatView
   puddle: PuddleView
   private scene = new Scene()
   private camera = new PerspectiveCamera(40, 1, 0.05, 60)
@@ -56,10 +62,13 @@ export class Game {
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches
   private coarse = matchMedia('(pointer: coarse)').matches || new URLSearchParams(location.search).has('touch')
 
-  private taps = 0
-  /** Metres since the last small ripple, and when the last big one was. */
-  private gone = 0
-  private rung = -1
+  /** For the hints: every push, those since the last boat was made, and whether you've switched boats. */
+  private done = { taps: 0, since: 0, switched: false }
+  /** From 0, while you're choosing and nothing moves, to 1, when it's raining. */
+  private wet = 0
+  private sinking: { view: BoatView; at: Place; time: number }[] = []
+  /** Where the sheet lies. */
+  private spot = this.fleet.spot()
   /** Seconds since the folding began. */
   private folded = 0
 
@@ -67,8 +76,9 @@ export class Game {
   private moving = 1
   private travel = FOLD
   private shot?: Shot
-  /** What the camera follows. */
-  private look = new Vector3(START.x, 0, START.z)
+  /** Where the camera looks, and how quickly it follows the boat. It sets off slowly for another one. */
+  private look = new Vector3()
+  private follow = 4.2
   private free = { x: 0, y: 0, wide: 1, high: 1 }
 
   private pictured?: PaperId
@@ -96,7 +106,6 @@ export class Game {
 
     const kept = readBoat(), yard = new YardView(), light = new DirectionalLight('#fff1d6', 1.5)
     this.id = options.boat ?? kept.boat ?? 'classic'; this.paper = options.paper ?? kept.paper ?? 'red'
-    this.afloat = new Afloat(this.id, START)
     this.puddle = new PuddleView(this.calm)
     light.position.set(-5, 9, 7)
     this.scene.fog = yard.fog
@@ -109,12 +118,12 @@ export class Game {
       this.wake(); act()
     }, { signal })
     byId('choose').addEventListener('submit', e => { e.preventDefault(); this.wake(); this.start() }, { signal })
-    on('pause', () => this.pause()); on('resume', () => this.pause()); on('remake', () => this.make()); on('again', () => this.make()); on('mute', () => this.mute()); on('photo', () => this.photo())
+    on('pause', () => this.pause()); on('resume', () => this.pause()); on('out', () => this.clear()); on('add', () => this.make()); on('back', () => this.back()); on('next', () => this.next()); on('mute', () => this.mute()); on('photo', () => this.photo())
     this.haptics = new Haptics(view)
-    for (const id of ['pause', 'mute', 'photo', 'again']) this.haptics.button(byId(id))
+    for (const id of ['add', 'next', 'pause', 'mute', 'photo']) this.haptics.button(byId(id))
     this.input = new Input(view, {
-      tap: (x, y) => this.tap(x, y), push: way => { this.wake(); if (this.state === 'playing') this.push(way && { x: -way[0], z: -way[1] }) },
-      pause: () => this.pause(), mute: () => this.mute(), photo: () => { if (this.state === 'playing' || this.state === 'paused') this.photo() }, again: () => { if (this.state === 'playing' || this.state === 'paused') this.make() },
+      tap: (x, y) => this.tap(x, y), push: way => { this.wake(); if (this.state === 'playing') this.push(way && { x: -way[0], z: -way[1] }); else if (!way) this.start() },
+      next: () => this.next(), pause: () => { if (this.state === 'making') this.back(); else this.pause() }, mute: () => this.mute(), photo: () => { if (this.state === 'playing' || this.state === 'paused') this.photo() }, add: () => this.make(),
     })
     for (const type of ['pointermove', 'pointerdown', 'keydown'] as const) addEventListener(type, e => {
       this.quiet = 0
@@ -127,7 +136,7 @@ export class Game {
     const sizer = new ResizeObserver(() => { this.resize(); if (this.state === 'paused') this.draw(0) })
     sizer.observe(canvas); signal.addEventListener('abort', () => sizer.disconnect())
     this.resize()
-    if (options.at) { this.folded = FOLD; this.boat.fold(1); this.go('playing') }
+    if (options.at) { this.wet = 1; this.land() }
     this.last = performance.now()
     this.renderer.setAnimationLoop(now => this.frame(now))
   }
@@ -157,44 +166,70 @@ export class Game {
     }
     for (const id of BOAT_IDS) designs.append(option('design', id, BOATS[id].name, id === this.id, Object.assign(new Image(), { alt: '', width: 132, height: 92 })))
   }
-  /** Hangs up a fresh sheet of the chosen paper. */
+  /** Lays a fresh sheet of the chosen paper on the water. */
   private remake() {
-    if (this.boat?.id === this.id) this.boat.setPaper(this.paper)
+    if (this.making?.id === this.id) this.making.setPaper(this.paper)
     else {
-      this.boat?.dispose()
-      this.boat = new BoatView(this.id, this.paper)
-      this.scene.add(this.boat.root, this.boat.mirror)
+      this.making?.dispose()
+      this.making = new BoatView(this.id, this.paper)
+      this.scene.add(this.making.root, this.making.mirror)
     }
-    this.boat.fold(0)
+    this.making.fold(0); this.folded = 0
     byId('about').textContent = `${BOATS[this.id].about}.`
     try { localStorage.setItem(KEY, `${this.id},${this.paper}`) } catch { /* Storage may be disabled. */ }
   }
+  /** Back to the paper. The boats that are out stay out. */
   private make() {
-    if (this.state === 'making') return
+    if (this.state !== 'playing' && this.state !== 'paused') return
     this.sound?.setActive(true); this.sound?.turnOver()
-    this.go('making', BACK)
+    byId('back').hidden = !this.fleet.boats.length
+    this.spot = this.fleet.spot()
     this.remake()
+    this.go('making', BACK)
+    this.root.querySelector<HTMLElement>('.papers :checked')!.focus({ preventScroll: true }) // For the arrow keys.
+  }
+  /** Changes your mind about another one. */
+  private back() {
+    if (this.state !== 'making' || !this.chosen) return
+    this.making?.dispose(); this.making = undefined
+    this.look.set(this.chosen.x, 0, this.chosen.z)
+    this.go('playing', BACK)
   }
   private start() {
     if (this.state !== 'making') return
     ;(document.activeElement as HTMLElement | null)?.blur()
-    this.folded = 0
+    const old = this.fleet.room()
+    if (old) this.sink(old)
     this.sound?.fold(FOLD * 0.8)
-    this.look.set(START.x, 0, START.z)
+    this.look.set(this.spot.x, 0, this.spot.z)
     this.go('folding', FOLD)
   }
-  /** The sheet folds as it comes down to the water. */
   private folds(dt: number) {
     this.folded += dt
-    this.boat.fold(clamp(this.folded / FOLD / 0.86, 0, 1))
-    if (this.folded < FOLD) return
-    this.boat.fold(1)
-    this.afloat = new Afloat(this.id, START)
-    this.afloat.tap({ x: 0.3, z: -0.4 }); this.afloat.v.x *= 0.12; this.afloat.v.z *= 0.12 // Only a wobble.
-    this.accumulator = 0
-    this.puddle.ring(START.x, START.z, 1)
-    this.sound?.splash()
+    this.making!.fold(clamp(this.folded / FOLD / 0.86, 0, 1))
+    if (this.folded >= FOLD) this.land()
+  }
+  /** The finished boat is on its own. */
+  private land() {
+    const { spot: { x, z }, puddle } = this, view = this.making!, boat = this.chosen = this.fleet.add(this.id, { x, z, heading: HEADING })
+    this.making = undefined
+    view.fold(1)
+    this.boats.set(boat, { view, gone: 0, born: puddle.time, rung: -1 })
+    boat.tap({ x: 0.3, z: -0.4 }); boat.v.x *= 0.12; boat.v.z *= 0.12 // Only a wobble.
+    this.look.set(x, 0, z); this.done.since = 0
+    puddle.ring(x, z, 1); this.sound?.splash()
     this.go('playing')
+  }
+  private sink(boat: Afloat) {
+    this.sinking.push({ view: this.boats.get(boat)!.view, at: boat.between(1), time: 0 })
+    this.boats.delete(boat)
+    if (this.chosen === boat) this.chosen = undefined
+  }
+  /** Takes every boat out, and starts again with the first sheet. */
+  private clear() {
+    for (const boat of this.fleet.boats) this.sink(boat)
+    this.fleet.boats = []
+    this.make()
   }
 
   // Playing
@@ -202,45 +237,63 @@ export class Game {
   private tap(clientX: number, clientY: number) {
     this.wake()
     if (this.state !== 'playing') return
-    const canvas = this.renderer.domElement.getBoundingClientRect(), x = clientX - canvas.left, y = clientY - canvas.top, box = this.boat.box(this.camera, this.width, this.height), dx = x - box.x, dy = y - box.y
-    // Fingers are bigger than boats, so there's some room around it.
-    if (Math.abs(dx) < Math.max(box.wide + 14, 45) && Math.abs(dy) < Math.max(box.high + 14, 45)) {
-      const from = { x: dx / Math.max(box.wide, 30), z: dy / Math.max(box.high, 30) }
-      return this.push(Math.hypot(from.x, from.z) < 0.3 ? undefined : from)
+    const canvas = this.renderer.domElement.getBoundingClientRect(), x = clientX - canvas.left, y = clientY - canvas.top
+    let least = 1, hit: { boat: Afloat; from: { x: number; z: number } } | undefined
+    for (const [boat, { view }] of this.boats) {
+      if (v.copy(view.root.position).applyMatrix4(this.camera.matrixWorldInverse).z > -0.1) continue // Behind you.
+      // Fingers are bigger than boats, so there's some room around each one.
+      const box = view.box(this.camera, this.width, this.height), dx = x - box.x, dy = y - box.y, away = Math.max(Math.abs(dx) / Math.max(box.wide + 14, 45), Math.abs(dy) / Math.max(box.high + 14, 45))
+      if (away < least) { least = away; hit = { boat, from: { x: dx / Math.max(box.wide, 30), z: dy / Math.max(box.high, 30) } } }
     }
+    if (hit) { this.choose(hit.boat); return this.push(Math.hypot(hit.from.x, hit.from.z) < 0.3 ? undefined : hit.from) }
     const { camera } = this, way = v.set(x / this.width * 2 - 1, 1 - y / this.height * 2, 0.5).unproject(camera).sub(camera.position)
     if (way.y >= 0) return
     const far = -camera.position.y / way.y, px = camera.position.x + way.x * far, pz = camera.position.z + way.z * far
     if (out(px, pz) < 1) { this.puddle.ring(px, pz, 0.6); this.sound?.plink(false) }
   }
-  /** Sends the boat away from a place on it, or the way it points. */
+  /** Sends the chosen boat away from a place on it, or the way it points. */
   private push(from?: { x: number; z: number }) {
-    const { afloat, puddle } = this, way = afloat.tap(from), [long, wide] = this.size
-    this.taps++
+    const { chosen, puddle } = this, boat = chosen && this.boats.get(chosen)
+    if (!boat) return
+    const way = chosen.tap(from), { long, wide } = HALF[chosen.id]
+    this.fleet.touch(chosen)
+    this.done.taps++; this.done.since++
     this.haptics.play(FEEL); this.sound?.plink(true)
     // The ripple starts where the finger was, at the side of the hull.
-    if (puddle.time - this.rung > 0.09) {
-      const a = Math.atan2(way.z, way.x) - afloat.heading, edge = Math.hypot(long * Math.cos(a), wide * Math.sin(a)) * 0.85
-      this.rung = puddle.time
-      puddle.ring(afloat.x - way.x * edge, afloat.z - way.z * edge, 1)
+    if (puddle.time - boat.rung > 0.09) {
+      const a = Math.atan2(way.z, way.x) - chosen.heading, edge = Math.hypot(long * Math.cos(a), wide * Math.sin(a)) * 0.85
+      boat.rung = puddle.time
+      puddle.ring(chosen.x - way.x * edge, chosen.z - way.z * edge, 1)
     }
     this.hint()
   }
-  /** Half as long and half as wide as the boat, in metres. */
-  private get size() { const [, , rim] = BOATS[this.id].corners; return [rim[2][0] / 1000, rim[0][2] / 1000] as const }
-  private playing(dt: number) {
-    const { afloat, puddle } = this
+  private choose(boat: Afloat) {
+    if (boat === this.chosen) return
+    this.chosen = boat; this.follow = 0; this.done.switched = true
+    this.fleet.touch(boat)
+  }
+  /** Goes round the boats in the order you made them. */
+  private next() {
+    const { boats } = this.fleet
+    if (this.state !== 'playing' || boats.length < 2) return
+    const boat = boats[(boats.indexOf(this.chosen!) + 1) % boats.length]!
+    this.choose(boat); this.puddle.ring(boat.x, boat.z, 0.8); this.sound?.tap(); this.hint()
+  }
+  private float(dt: number) {
+    const { fleet, puddle } = this
     this.accumulator += dt
     while (this.accumulator >= STEP) {
       this.accumulator -= STEP
-      afloat.step()
-      this.gone += afloat.speed * STEP
-      if (this.gone < WAKE) continue
-      this.gone = 0
-      if (afloat.speed > 0.07) { const back = this.size[0] * 0.55; puddle.ring(afloat.x - Math.cos(afloat.heading) * back, afloat.z - Math.sin(afloat.heading) * back, 0.06 + 0.3 * Math.min(1, afloat.speed / 0.7)) }
+      // The boats keep off the sheet.
+      fleet.step(this.making && this.spot)
+      for (const [{ id, x, z, heading, speed }, boat] of this.boats) {
+        boat.gone += speed * STEP
+        if (boat.gone < WAKE) continue
+        boat.gone = 0
+        if (speed > 0.07) { const back = HALF[id].long * 0.55; puddle.ring(x - Math.cos(heading) * back, z - Math.sin(heading) * back, 0.06 + 0.3 * Math.min(1, speed / 0.7)) }
+      }
     }
-    this.quiet += dt
-    this.root.classList.toggle('quiet', this.quiet > QUIET)
+    for (const { x, z, strength } of fleet.read()) { puddle.ring(x, z, clamp(strength, 0.2, 0.8)); this.sound?.bump(strength) }
   }
 
   // Everything around the game
@@ -250,6 +303,7 @@ export class Game {
     this.state = state; this.root.dataset.state = state
     if (travel && this.shot) { this.from = { ...this.shot, eye: this.shot.eye.clone(), at: this.shot.at.clone() }; this.moving = 0; this.travel = travel }
     this.quiet = 0; this.root.classList.remove('quiet')
+    byId('next').hidden = this.fleet.boats.length < 2
     this.space(); this.hint(); this.stayAwake()
   }
   /** Starts the sound. iOS only allows it during a press. */
@@ -281,12 +335,18 @@ export class Game {
     navigator.wakeLock?.request('screen').then(lock => { this.lock = lock }, () => {})
   }
   private hint() {
-    const { coarse, taps } = this, text = this.state !== 'playing' || taps > 2 ? '' : taps ? `It goes away from ${coarse ? 'your finger' : 'where you click'}` : coarse ? 'Tap the boat' : 'Click the boat, or use the arrow keys', hint = byId('hint')
+    const { coarse, done: { taps, since, switched }, fleet: { boats } } = this, tap = coarse ? 'Tap' : 'Click'
+    let text = ''
+    if (this.state !== 'playing') { /* None. */ } else if (!taps) text = coarse ? 'Tap the boat' : 'Click the boat, or use the arrow keys'
+    else if (taps < 3) text = `It goes away from ${coarse ? 'your finger' : 'where you click'}`
+    else if (boats.length < 2 && since < 7) text = coarse ? 'Tap + to fold another boat' : 'Press N to fold another boat'
+    else if (boats.length > 1 && !switched && since < 7) text = `${tap} another boat to switch to it${coarse ? '' : ', or press E'}`
+    const hint = byId('hint')
     if (text && hint.textContent !== text) hint.textContent = text
     hint.classList.toggle('off', !text)
   }
 
-  /** The part of the screen that's free for the paper. */
+  /** The part of the screen that's free for the sheet. */
   private space() {
     if (this.state !== 'making') return
     const box = this.renderer.domElement.getBoundingClientRect(), panel = this.root.querySelector('.make .panel')!.getBoundingClientRect(), title = this.root.querySelector('.make header')!.getBoundingClientRect()
@@ -319,38 +379,54 @@ export class Game {
     const ms = now - this.last, dt = clamp(ms / 1000, 0, 0.1)
     this.last = now
     if (this.state === 'paused') return
-    this.pace(ms)
-    this.puddle.time += dt
+    if (this.state !== 'making') this.pace(ms) // It would show, on a still screen.
+    // Everything comes to a stop for the paper, and starts again with the folding.
+    const still = this.state === 'making', flow = still ? dt * this.wet : dt
+    this.puddle.wet = this.wet = clamp(this.wet + (still ? -dt : dt) / BACK, 0, 1)
+    this.puddle.time += flow
     if (this.state === 'folding') this.folds(dt)
-    else if (this.state === 'playing') this.playing(dt)
-    this.sound?.update(this.state === 'playing' ? this.afloat.speed : 0)
+    this.float(flow)
+    this.quiet += dt
+    this.root.classList.toggle('quiet', this.state === 'playing' && this.quiet > QUIET)
+    this.sound?.update(still ? 0 : Math.max(0, ...this.fleet.boats.map(b => b.speed)))
     this.draw(dt)
     if (this.stats) {
-      const { triangles, calls } = this.renderer.info.render, { x, z, speed } = this.afloat
-      this.stats.textContent = `${(1000 / ms).toFixed(0)} fps  ${this.renderer.domElement.width}×${this.renderer.domElement.height}  ${(triangles / 1000).toFixed(1)}k tris  ${calls} calls\n${x.toFixed(2)}, ${z.toFixed(2)}  ${speed.toFixed(2)} m/s`
+      const { triangles, calls } = this.renderer.info.render
+      this.stats.textContent = `${(1000 / ms).toFixed(0)} fps  ${this.renderer.domElement.width}×${this.renderer.domElement.height}  ${(triangles / 1000).toFixed(1)}k tris  ${calls} calls\n${this.fleet.boats.map(b => `${b.id} ${b.x.toFixed(2)}, ${b.z.toFixed(2)}  ${b.speed.toFixed(2)} m/s`).join('\n')}`
     }
   }
 
   private draw(dt: number) {
-    const { boat, camera, puddle: { time } } = this
+    const { camera, chosen, look, making, spot, puddle: { time } } = this, rock = this.calm ? 0.35 : 1
     if (this.pictured !== this.paper) {
       this.pictured = this.paper
       const pictures = portraits(this.renderer, this.paper), images = this.root.querySelectorAll<HTMLImageElement>('.designs img')
       BOAT_IDS.forEach((id, i) => { images[i]!.src = pictures[id] })
     }
-    if (this.state === 'making' || this.state === 'folding') {
-      const t = this.state === 'folding' ? this.folded / FOLD : 0, down = smooth(0.62, 1, t), over = smooth(0.1, 0.9, t), sway = (this.calm ? 0.3 : 1) * (1 - smooth(0, 0.3, t))
-      boat.root.position.set(lerp(HANG.x, START.x, over), lerp(HANG.y + 0.006 * Math.sin(time * 1.3) * sway, 0, down * down), lerp(HANG.z, START.z, over))
-      boat.root.rotation.set(TIPPED * (1 - smooth(0.12, 0.7, t)) + 0.05 * Math.sin(time * 0.9) * sway, -START.heading * smooth(0.4, 1, t) + 0.09 * Math.sin(time * 0.7) * sway, 0.03 * Math.sin(time * 1.1) * sway, 'YXZ')
-      boat.reflect()
-    } else {
-      const at = this.afloat.between(this.accumulator / STEP), rock = this.calm ? 0.35 : 1
-      at.leanX = at.leanX * rock + 0.012 * Math.sin(time * 1.4) * rock; at.leanZ = at.leanZ * rock + 0.016 * Math.sin(time * 1.1 + 1) * rock
-      boat.float(at, 0.0016 * Math.sin(time * 1.9))
-      this.look.x += (at.x - this.look.x) * ease(4.2, dt); this.look.z += (at.z - this.look.z) * ease(4.2, dt)
+    if (making) {
+      // It lies on the water, lifts a little as it folds, and is set down again.
+      const t = this.folded / FOLD
+      making.root.position.set(spot.x, 0.014 * (1 - t) + 0.05 * smooth(0, 0.4, t) * smooth(1, 0.7, t), spot.z)
+      making.root.rotation.y = -HEADING * smooth(0.4, 1, t)
+      making.reflect()
     }
+    for (const [boat, { view, born }] of this.boats) {
+      const at = boat.between(this.accumulator / STEP), age = time - born
+      at.leanX = (at.leanX + 0.012 * Math.sin(age * 1.4)) * rock; at.leanZ = (at.leanZ + 0.016 * Math.sin(age * 1.1)) * rock
+      view.float(at, 0.0016 * Math.sin(age * 1.9))
+      if (boat !== chosen || this.state !== 'playing') continue
+      this.follow = Math.min(4.2, this.follow + 3.5 * dt)
+      look.x += (at.x - look.x) * ease(this.follow, dt); look.z += (at.z - look.z) * ease(this.follow, dt)
+    }
+    // A soggy boat goes down by its end.
+    for (const s of this.sinking) {
+      const t = (s.time += dt) / SINK
+      s.view.float({ ...s.at, leanX: Math.cos(s.at.heading) * t * 0.5, leanZ: Math.sin(s.at.heading) * t * 0.5 }, -0.19 * t * t)
+      if (t >= 1) s.view.dispose()
+    }
+    this.sinking = this.sinking.filter(s => s.time < SINK)
 
-    const target = this.state === 'making' ? this.over() : this.beside()
+    const target = this.state === 'making' ? this.above() : this.beside()
     this.moving = Math.min(1, this.moving + dt / this.travel)
     if (this.from && this.moving < 1) {
       const t = smooth(0, 1, this.moving), { from } = this
@@ -365,10 +441,10 @@ export class Game {
     this.renderer.render(this.scene, camera)
     if (!this.shown) { this.shown = true; window.loaded(1); byId('splash').classList.add('gone') }
   }
-  /** In front of the sheet, so that it fits the free space with a little to spare. */
-  private over(): Shot {
-    const { free } = this, fov = 40, each = Math.max(0.297 * 1.42 / free.high, 0.21 * 1.7 / free.wide, 0.3 / 380), back = each * this.height / (2 * Math.tan(fov * Math.PI / 360)), tilt = 0.3
-    return { eye: new Vector3(0, Math.sin(tilt) * back, Math.cos(tilt) * back).add(HANG), at: HANG.clone(), fov, dx: free.x + free.wide / 2 - this.width / 2, dy: free.y + free.high / 2 - this.height / 2 }
+  /** Straight above the sheet, so that it fits the free space with some water around it. */
+  private above(): Shot {
+    const { free, spot } = this, fov = 34, each = Math.max(0.297 * 1.24 / free.high, 0.21 * 1.24 / free.wide, 0.3 / 640), at = new Vector3(spot.x, 0, spot.z)
+    return { eye: new Vector3(0, 1, 0.001).setLength(each * this.height / 2 / Math.tan(fov * Math.PI / 360)).add(at), at, fov, dx: free.x + free.wide / 2 - this.width / 2, dy: free.y + free.high / 2 - this.height / 2 }
   }
   /** Always from the same side, a little above the water, with the boat below the middle so that the school shows behind it. */
   private beside(): Shot {
@@ -378,7 +454,8 @@ export class Game {
 
   dispose() {
     this.controller.abort(); this.renderer.setAnimationLoop(null)
-    this.input.dispose(); this.sound?.dispose(); void this.lock?.release(); this.stats?.remove(); this.boat.dispose(); this.renderer.dispose()
+    this.input.dispose(); this.sound?.dispose(); void this.lock?.release(); this.stats?.remove(); this.making?.dispose(); this.renderer.dispose()
+    for (const { view } of [...this.boats.values(), ...this.sinking]) view.dispose()
     for (const group of this.root.querySelectorAll('fieldset div')) group.replaceChildren()
   }
 }

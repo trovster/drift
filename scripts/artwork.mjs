@@ -81,11 +81,12 @@ try {
     document.querySelectorAll('#app > :not(#view), #splash').forEach(e => e.style.display = 'none')
     game.ratio = 2; game.resize() // Twice the pixels, for smooth edges.
     const V = game.camera.position.constructor, frames = n => { for (let i = 0; i < n; i++) game.frame(game.last + 1000 / 60) }
-    Object.assign(game.afloat, { x: 0.12, z: 0.1, heading: 0.15 })
+    frames(220) // Until the ripple from landing has gone.
+    Object.assign(game.chosen, { x: 0.12, z: 0.1, heading: 0.15 })
     frames(30)
     game.push({ x: -1, z: 0.45 })
     frames(52)
-    const { x, z } = game.afloat
+    const { x, z } = game.chosen
     game.beside = () => ({ eye: new V(x - 0.16, 0.34, z + 0.64), at: new V(x, 0.045, z), fov: 40, dx: 285, dy: 62 })
     game.draw(0)
     const image = new Image(); image.src = '${logo}'

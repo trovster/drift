@@ -26,18 +26,19 @@ body { overscroll-behavior: none; user-select: none; -webkit-user-select: none; 
 
 button { position: relative; font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 :focus-visible { outline: 3px solid var(--cream); outline-offset: 3px; }
+[hidden] { display: none !important; }
 p, h1, h2, dl, dd, fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .mouse { display: none; }
 @media (hover: hover) and (pointer: fine) { .mouse { display: revert; } #app:not(.touched) .touch { display: none; } }
 .touched .mouse { display: none; }
 
 .panel { background: var(--panel); border-radius: 26px; box-shadow: 0 10px 40px rgb(10 26 40 / 0.35); }
-.main, .panel > button { min-height: 50px; padding: 0 22px; border-radius: 25px; font-weight: 600; font-size: 17px; background: rgb(255 248 232 / 0.13); transition: background 0.15s, scale 0.1s; }
-.main, .panel > .main { background: var(--go); color: var(--ink); }
+.main, .panel > button, .go button { min-height: 50px; padding: 0 22px; border-radius: 25px; font-weight: 600; font-size: 17px; background: rgb(255 248 232 / 0.13); transition: background 0.15s, scale 0.1s; }
+.main, .panel > .main, .go .main { background: var(--go); color: var(--ink); }
 button:active { scale: 0.97; }
-@media (hover: hover) { .main:hover, .panel > .main:hover { background: #ffc87f; } .panel > button:not(.main):hover { background: rgb(255 248 232 / 0.22); } }
+@media (hover: hover) { .main:hover, .panel > .main:hover, .go .main:hover { background: #ffc87f; } :is(.panel, .go) > button:not(.main):hover { background: rgb(255 248 232 / 0.22); } }
 
-/* Making a boat. The sheet hangs in whatever space the panel leaves. */
+/* Making a boat. The sheet lies on the water in whatever space the panel leaves. */
 .make { position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: calc(12px + var(--top)) calc(12px + var(--right)) calc(12px + var(--bottom)) calc(12px + var(--left)); transition: opacity 0.35s, visibility 0s; }
 #app:not([data-state='making']) .make { opacity: 0; visibility: hidden; transition-delay: 0s, 0.35s; }
 .make header { text-align: center; filter: drop-shadow(0 2px 10px rgb(14 48 60 / 0.6)); }
@@ -57,6 +58,8 @@ label input { position: absolute; inset: 0; opacity: 0; margin: 0; width: 100%; 
 .designs img { display: block; width: 100%; max-width: 104px; margin: 0 auto; aspect-ratio: 132 / 92; height: auto; pointer-events: none; }
 label:has(:focus-visible) { outline: 3px solid var(--cream); outline-offset: 2px; border-radius: 14px; }
 #about { font-size: 15px; text-align: center; min-height: 1.25em; }
+.go { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+.go button { padding: 0 8px; }
 
 /* Short portrait phones need the height for the paper. */
 @media (orientation: portrait) and (max-height: 720px) {
@@ -76,7 +79,7 @@ label:has(:focus-visible) { outline: 3px solid var(--cream); outline-offset: 2px
   .make .panel { width: 392px; gap: 7px; padding: 10px 14px 12px; }
   legend { font-size: 14px; margin-bottom: 4px; }
   .papers span { height: 34px; } .designs img { max-width: 66px; } .designs label { font-size: 14px; padding: 2px 2px 5px; } #about { display: none; }
-  .make .main { min-height: 44px; }
+  .go button { min-height: 44px; }
 }
 
 .foot { position: absolute; inset: auto calc(16px + var(--right)) calc(24px + var(--bottom)) calc(16px + var(--left)); display: flex; justify-content: center; pointer-events: none; }
@@ -97,14 +100,18 @@ label:has(:focus-visible) { outline: 3px solid var(--cream); outline-offset: 2px
 kbd { display: inline-block; min-width: 1.7em; padding: 0 0.4em; border: 1px solid rgb(255 248 232 / 0.5); border-radius: 6px; font: inherit; font-size: 0.88em; text-align: center; }
 @media (max-height: 460px) { .paused .panel { padding: 14px 20px; gap: 8px; } .paused h2 { font-size: 20px; } .paused dl { margin: 0 0 4px; gap: 3px; font-size: 14px; } .paused .panel > button { min-height: 44px; } }
 
-.buttons { position: absolute; top: calc(12px + var(--top)); display: flex; gap: 6px; transition: opacity 0.6s; }
+.buttons { position: absolute; top: calc(12px + var(--top)); display: flex; gap: 6px; }
 .settings { left: calc(12px + var(--left)); }
 .game { right: calc(12px + var(--right)); }
-.buttons button { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; background: rgb(24 44 60 / 0.42); }
+.buttons button { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; background: rgb(24 44 60 / 0.42); transition: opacity 0.6s, background 0.15s; }
 .buttons button:hover { background: rgb(24 44 60 / 0.7); }
 .buttons svg { width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-.quiet .buttons:not(:has(:focus-visible)) { opacity: 0.3; }
-[data-state='making'] .game, [data-state='folding'] .game, [data-state='paused'] :is(#again, #pause, .foot), [data-state='failed'] :is(.make, .buttons, .foot) { display: none; }
+#add { background: var(--go); color: var(--ink); }
+#add:hover { background: #ffc87f; }
+#add svg { stroke-width: 2.6; }
+/* + stays, as it does in Lantern. */
+.quiet .buttons:not(:has(:focus-visible)) button:not(#add) { opacity: 0.3; }
+[data-state='making'] .game, [data-state='folding'] .game, [data-state='paused'] :is(#add, #next, #pause, .foot), [data-state='failed'] :is(.make, .buttons, .foot) { display: none; }
 #mute[aria-pressed='true'] .on, #mute[aria-pressed='false'] .off { display: none; }
 
 .flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.22s; }

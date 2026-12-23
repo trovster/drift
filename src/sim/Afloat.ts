@@ -22,6 +22,8 @@ export class Afloat implements Place {
   leanZ = 0
   /** Its speed across the picture and towards you. */
   v = { x: 0, z: 0 }
+  /** When you last pushed or chose it. */
+  touched = 0
   private rock = { x: 0, z: 0 }
   private time = 0
   private before: Place

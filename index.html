@@ -105,7 +105,7 @@
           <fieldset class="papers"><legend>Paper</legend><div></div></fieldset>
           <fieldset class="designs"><legend>Boat</legend><div></div></fieldset>
           <p id="about"></p>
-          <button type="submit" class="main">Fold it</button>
+          <div class="go"><button type="submit" class="main">Fold it</button><button type="button" id="back" hidden>Back to the puddle</button></div>
         </form>
       </main>
 
@@ -113,15 +113,16 @@
 
       <section class="paused" aria-label="Paused">
         <div class="panel">
-          <h2>Becalmed.</h2>
+          <h2>Treading water.</h2>
           <dl>
             <div><dt>Push the boat</dt><dd><span class="mouse">Click it, or press <span><kbd>←</kbd> <kbd>↑</kbd> <kbd>↓</kbd> <kbd>→</kbd></span></span><span class="touch">Tap it, and it goes away from your finger</span></dd></div>
             <div><dt>Straight on</dt><dd><span class="mouse">Click its middle, or press <kbd>Space</kbd></span><span class="touch">Tap its middle</span></dd></div>
+            <div><dt>Switch boats</dt><dd><span class="mouse">Click another one, or press <kbd>E</kbd></span><span class="touch">Tap another one, or the two arrows</span></dd></div>
             <div><dt>Make a ripple</dt><dd><span class="mouse">Click the water</span><span class="touch">Tap the water</span></dd></div>
             <div class="mouse"><dt>Other keys</dt><dd><span><kbd>N</kbd> new boat,</span> <span><kbd>C</kbd> screenshot,</span> <span><kbd>M</kbd> mute</span></dd></div>
           </dl>
           <button type="button" id="resume" class="main">Carry on</button>
-          <button type="button" id="remake">Fold a new boat</button>
+          <button type="button" id="out">Clear the puddle</button>
         </div>
       </section>
 
@@ -131,7 +132,8 @@
         </button>
       </nav>
       <nav class="buttons game" aria-label="Game">
-        <button id="again" type="button" aria-label="Fold a new boat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h8.5L18 7v13.5H6zM14.5 3.5V7H18M12 10.5v6M9 13.5h6"/></svg></button>
+        <button id="add" type="button" aria-label="Fold another boat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg></button>
+        <button id="next" type="button" aria-label="Switch to the next boat" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h14l-3.8-3.8M19 15H5l3.8 3.8"/></svg></button>
         <button id="pause" type="button" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6v12M15 6v12"/></svg></button>
         <button id="photo" type="button" aria-label="Take a screenshot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.5L9 5.5h6L16.5 8H20v10.5H4z"/><circle cx="12" cy="13" r="3.2"/></svg></button>
       </nav>

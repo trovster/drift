@@ -10,7 +10,7 @@ const DROPS = 420
 
 /** The water is one flat shape, and its shader draws the ripples, the rain on it and the sky in it. */
 const FRAGMENT = /* glsl */`
-uniform float uTime, uRain;
+uniform float uTime, uRain, uWet;
 uniform vec4 uRings[${RINGS}]; // Where, when and how strong.
 uniform vec3 uDeep, uWater, uSky, uPale, uTrough;
 varying vec2 vAt;
@@ -45,6 +45,7 @@ void main() {
     light = max(light, stripe(fract(x) - 0.3, 0.13 - 0.05 * old, soft) * much);
     dark = max(dark, stripe(fract(x) - 0.68, 0.17, soft) * much);
   }
+  light *= uWet; dark *= uWet;
   // The sky in the water, in long flat shapes that the ripples break up.
   vec2 p = vAt + vec2(0.0, (light - dark) * 0.05);
   float cloud = sin(p.x * 1.3 + uTime * 0.05) + sin(p.x * 2.9 - p.y * 5.2 + 1.7) * 0.7 + sin(p.y * 7.6 + p.x * 0.8 - uTime * 0.07) * 0.9;
@@ -53,7 +54,7 @@ void main() {
   colour = mix(colour, uSky, 0.5 * smoothstep(0.95 - edge, 0.95 + edge, cloud) + 0.28 * smoothstep(1.45 - edge, 1.45 + edge, cloud));
   colour = mix(colour, uTrough, dark * 0.62);
   float drops = max(rain(vAt, pixel, 0.31, 1.0), rain(vAt + 0.17, pixel, 0.23, 7.0));
-  colour = mix(colour, uPale, max(light, drops * 0.42));
+  colour = mix(colour, uPale, max(light, drops * 0.42 * uWet));
   float shore = fwidth(vOut);
   colour = mix(colour, uPale, 0.4 * smoothstep(0.988 - shore, 0.988, vOut));
   gl_FragColor = vec4(colour, mix(0.84, 0.6, smoothstep(0.55, 1.0, vOut)));
@@ -70,7 +71,7 @@ export class PuddleView {
   constructor(calm: boolean) {
     const colour = (c: string) => ({ value: new Color(c) })
     this.water = new ShaderMaterial({
-      uniforms: { uTime: { value: 0 }, uRain: { value: calm ? 0.35 : 0.8 }, uRings: { value: this.rings }, uDeep: colour('#3f7f91'), uWater: colour('#5f9cab'), uSky: colour('#9ccdd2'), uPale: colour('#eefaf8'), uTrough: colour('#316b7c') },
+      uniforms: { uTime: { value: 0 }, uWet: { value: 0 }, uRain: { value: calm ? 0.35 : 0.8 }, uRings: { value: this.rings }, uDeep: colour('#3f7f91'), uWater: colour('#5f9cab'), uSky: colour('#9ccdd2'), uPale: colour('#eefaf8'), uTrough: colour('#316b7c') },
       vertexShader: 'attribute float out_; varying vec2 vAt; varying float vOut; void main() { vAt = position.xz; vOut = out_; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: FRAGMENT,
       // It marks where the water is, for the reflection.
@@ -92,7 +93,7 @@ export class PuddleView {
     streaks.setAttribute('position', new BufferAttribute(new Float32Array(from), 3)); streaks.setAttribute('corner', new BufferAttribute(new Float32Array(corner), 2))
     if (calm) streaks.setDrawRange(0, DROPS / 4 * 6)
     this.rain = new ShaderMaterial({
-      uniforms: { uTime: this.water.uniforms.uTime!, uColour: { value: new Color(SKY).lerp(new Color('#ffffff'), 0.7) } },
+      uniforms: { uTime: this.water.uniforms.uTime!, uWet: this.water.uniforms.uWet!, uColour: { value: new Color(SKY).lerp(new Color('#ffffff'), 0.7) } },
       vertexShader: /* glsl */`
         attribute vec2 corner; varying float vFade; uniform float uTime;
         void main() {
@@ -106,7 +107,7 @@ export class PuddleView {
           vFade = corner.y * smoothstep(0.6, 1.6, far);
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
-      fragmentShader: 'uniform vec3 uColour; varying float vFade; void main() { gl_FragColor = vec4(uColour, vFade * 0.4 + 0.02);\n#include <colorspace_fragment>\n}',
+      fragmentShader: 'uniform vec3 uColour; uniform float uWet; varying float vFade; void main() { gl_FragColor = vec4(uColour, (vFade * 0.4 + 0.02) * uWet);\n#include <colorspace_fragment>\n}',
       transparent: true, depthWrite: false,
     })
     const drops = new Mesh(streaks, this.rain); drops.frustumCulled = false; drops.renderOrder = 5
@@ -114,7 +115,8 @@ export class PuddleView {
   }
   get time() { return this.water.uniforms.uTime!.value as number }
   set time(t: number) { this.water.uniforms.uTime!.value = t }
+  /** How much of the rain and the ripples shows, from 0 to 1. */
+  set wet(k: number) { this.water.uniforms.uWet!.value = k }
   /** Starts a ripple. `big` is from just over 0 to 1. */
   ring(x: number, z: number, big: number) { this.rings[this.next]!.set(x, z, this.time, big); this.next = (this.next + 1) % RINGS }
-  still() { for (const r of this.rings) r.w = 0 }
 }

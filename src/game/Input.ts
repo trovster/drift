@@ -9,14 +9,15 @@ export interface Actions {
   pause(): void
   mute(): void
   photo(): void
-  again(): void
+  add(): void
+  next(): void
 }
 
 /** Any number of fingers, the mouse and the keys. Everything happens as they go down. */
 export class Input {
   private controller = new AbortController()
   constructor(surface: HTMLElement, act: Actions) {
-    const options = { signal: this.controller.signal }, once = { KeyP: act.pause, Escape: act.pause, KeyM: act.mute, KeyC: act.photo, KeyN: act.again } as Record<string, () => void>
+    const options = { signal: this.controller.signal }, once = { KeyP: act.pause, Escape: act.pause, KeyM: act.mute, KeyC: act.photo, KeyN: act.add, KeyE: act.next } as Record<string, () => void>
     addEventListener('keydown', e => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
       if (once[e.code]) { if (!e.repeat) once[e.code]!() }
