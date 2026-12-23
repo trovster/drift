@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Drift: the social card</title>
+    <style>
+      body { margin: 0; width: 1200px; height: 630px; overflow: hidden; position: relative; color: #fff8e8; font-family: Outfit; }
+      canvas { display: block; width: 1200px; height: 630px; }
+      img { position: absolute; left: 52px; top: 150px; width: 560px; filter: drop-shadow(0 3px 18px rgb(12 40 48 / 0.7)); }
+      p { position: absolute; left: 52px; top: 410px; width: 560px; margin: 0; text-align: center; font-size: 46px; font-weight: 600; text-shadow: 0 2px 16px rgb(12 40 48 / 0.85); }
+    </style>
+  </head>
+  <body>
+    <canvas></canvas>
+    <img src="/assets/ui/logo.svg" alt="Drift" />
+    <p></p>
+    <script type="module" src="card.js"></script>
+  </body>
+</html>

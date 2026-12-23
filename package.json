@@ -1,0 +1,20 @@
+{
+  "name": "drift",
+  "description": "Make ripples.",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "artwork": "node brand/make.mjs && node scripts/artwork.mjs"
+  },
+  "dependencies": {
+    "@fontsource/outfit": "^5.2.8",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.5"
+  }
+}
