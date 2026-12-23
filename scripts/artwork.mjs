@@ -1,4 +1,4 @@
-// Remakes the icons and the social card: npm run artwork. See docs/artwork.md.
+// Remakes the icons, brand/splash.webp and the social card: npm run artwork. See docs/artwork.md.
 // It starts its own dev server, and needs Playwright's headless Chromium, or Chrome (or set CHROME_BIN).
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -56,18 +56,46 @@ try {
   await send('Page.enable')
 
   // 1. Icons, square and full-bleed: iOS and Android cut their own corners.
-  const icon = dataUrl('image/svg+xml', read('brand/icon.svg'))
+  const icon = dataUrl('image/svg+xml', read('brand/icon.svg')), logo = dataUrl('image/svg+xml', read('public/assets/ui/logo.svg'))
   for (const [name, size] of [['favicon-32', 32], ['apple-touch-icon', 180], ['icon-192', 192], ['icon-512', 512]]) {
     await open(dataUrl('text/html', `<body style="margin:0"><img src="${icon}" style="display:block;width:100vw">`), size, size)
     save(`public/assets/ui/${name}.png`, await shot())
   }
 
-  // 2. The social card: brand/card.js draws the scene, and brand/card.html puts the logo and tagline over it.
-  await open(`${URL_}brand/card.html`, 1200, 630)
-  for (let t = 0; !(await run('window.ready')); t++) {
-    if (t > 300) throw new Error('The card did not load')
+  // 2. The loading screen's logo as pixels, for the launch images: as wide as an iPhone needs it (420 px at 3x).
+  save('brand/splash.webp', (await run(`(async () => {
+    const image = new Image(); image.src = '${dataUrl('image/svg+xml', read('brand/splash.svg'))}'; await image.decode()
+    const canvas = Object.assign(document.createElement('canvas'), { width: 1260, height: 693 })
+    canvas.getContext('2d').drawImage(image, 0, 0, 1260, 693)
+    return canvas.toDataURL('image/webp', 0.92)
+  })()`)).split(',')[1])
+
+  // 3. The social card: a boat gliding away from a tap. Time only passes when the script says so, so it comes out the same every time.
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.requestAnimationFrame = () => 0' })
+  await open(`${URL_}?at=puddle&boat=classic&paper=red`, 1200, 630)
+  for (let t = 0; !(await run('!!window.game')); t++) {
+    if (t > 300) throw new Error('The game did not load')
     await sleep(100)
   }
+  await run(`(async () => {
+    document.querySelectorAll('#app > :not(#view), #splash').forEach(e => e.style.display = 'none')
+    game.ratio = 2; game.resize() // Twice the pixels, for smooth edges.
+    const V = game.camera.position.constructor, frames = n => { for (let i = 0; i < n; i++) game.frame(game.last + 1000 / 60) }
+    Object.assign(game.afloat, { x: 0.12, z: 0.1, heading: 0.15 })
+    frames(30)
+    game.push({ x: -1, z: 0.45 })
+    frames(52)
+    const { x, z } = game.afloat
+    game.beside = () => ({ eye: new V(x - 0.16, 0.34, z + 0.64), at: new V(x, 0.045, z), fov: 40, dx: 285, dy: 62 })
+    game.draw(0)
+    const image = new Image(); image.src = '${logo}'
+    image.style.cssText = 'position:absolute;left:54px;top:148px;width:560px;filter:drop-shadow(0 2px 14px rgb(10 40 50 / 0.8))'
+    const line = Object.assign(document.createElement('p'), { textContent: 'Make ripples.' })
+    line.style.cssText = 'position:absolute;left:54px;top:412px;width:560px;text-align:center;font-size:46px;font-weight:600;text-shadow:0 2px 14px rgb(10 40 50 / 0.9)'
+    game.root.append(image, line)
+    await image.decode()
+  })()`)
+  await sleep(300)
   save('public/assets/img/og-image.jpg', await shot({ format: 'jpeg', quality: 88 }))
   ws.close()
 } finally {
