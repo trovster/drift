@@ -4,6 +4,7 @@
 node brand/make.mjs    # the logo, the loading screen and the icon, as SVG
 npm run startup        # the iOS launch images (needs Python with Pillow)
 npm run artwork        # all of those, the icons as PNG and the social card
+npm run newspaper      # the flat portrait front page in brand/newspaper.webp
 ```
 
 `npm run artwork` starts its own dev server and needs Playwright's headless Chromium or Chrome (set `CHROME_BIN` to point elsewhere).
@@ -22,3 +23,5 @@ npm run artwork        # all of those, the icons as PNG and the social card
 | Cream (lettering) | `#fff8e8` |
 | Orange (main button, choices) | `#ffb95e` |
 | Dark blue (panels) | `#182c3c`, 88% |
+
+The newspaper command uses the same Chrome setup as artwork. It renders the game’s newspaper canvas directly to a 1050 × 1485 WebP. Copy the result to `source/img/games/drift/newspaper.webp` in games.trovster.com to update the gallery.
