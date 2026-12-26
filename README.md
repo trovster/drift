@@ -4,6 +4,10 @@
 
 > **Make ripples.**
 
+[![Play Drift](play-the-game.svg)](https://drift.games.trovster.com)
+<br>
+[Find out more](https://games.trovster.com/drift/)
+
 A relaxing paper-boat game, built with three.js. Choose a paper boat, watch it fold, and tap it to send it gliding round a big puddle in the rain, leaving ripples behind it. There's no goal, no score and no timer.
 
 There are three boats and nine papers: lined, graph, newspaper and six colours. You can have up to three boats in the puddle at once.
